@@ -92,8 +92,9 @@ uv run pytest               # TEST_DATABASE_URL defaults to the compose database
 ## Daily sync
 
 `python -m mtg_market_scraper sync` is a one-shot command meant to run **once a day** from an external
-scheduler, after MTGJSON publishes the day's prices. MTGJSON gives no fixed time: check when
-`AllPricesToday.json` changes for a few days (the `date` in its `meta`) and schedule the sync after it.
+scheduler, after MTGJSON publishes the day's prices. MTGJSON gives no fixed time; on 2026-12-13 its
+`AllPricesToday.json.xz` was published at 06:14 UTC (07:14 Rome), so run the sync at about **08:00
+Europe/Rome** and check for a few days, on the Imports dashboard, that the first attempt succeeds.
 
 - A failed import — network error, or prices still dated yesterday — is retried up to **4 attempts,
   15 minutes apart** (about 45 minutes at most).

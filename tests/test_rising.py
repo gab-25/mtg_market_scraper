@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from mtg_market_scraper.cardmarket import CardRow, PriceRow
+from mtg_market_scraper.store import CardRow, PriceRow
 from mtg_market_scraper.config import RISING
 from mtg_market_scraper.rising import compute_rising, evaluate, measure, passes
 from mtg_market_scraper.store import insert_prices, upsert_cards

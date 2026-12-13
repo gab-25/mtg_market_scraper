@@ -1,23 +1,25 @@
-"""Cardmarket URLs for Magic: The Gathering, rising thresholds and runtime settings."""
+"""MTGJSON URLs, rising thresholds and runtime settings."""
 
 import os
 from dataclasses import dataclass
+from datetime import timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-# Cardmarket (Berlin) dates its files in its own local time: a guide's day and "today" are taken in it.
-CARDMARKET_TZ = ZoneInfo('Europe/Berlin')
+# MTGJSON dates its prices with the (UTC) day of its build: a file's day and "today" are taken in UTC.
+PRICES_TZ = timezone.utc
 
-# Cardmarket's public files for Magic: The Gathering (its game id is 1).
-PRICE_GUIDE_URL = 'https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_1.json'
-SINGLES_URL = 'https://downloads.s3.cardmarket.com/productCatalog/productList/products_singles_1.json'
-NONSINGLES_URL = 'https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_1.json'
-
-# MTGJSON keeps the last 90 days of Cardmarket's price guide trend; its identifiers map cards to idProduct.
+# MTGJSON's Cardmarket prices: today's (daily sync) and the last 90 days (backfill).
+MTGJSON_PRICES_TODAY_URL = 'https://mtgjson.com/api/v5/AllPricesToday.json.xz'
 MTGJSON_PRICES_URL = 'https://mtgjson.com/api/v5/AllPrices.json.xz'
+# uuid -> Cardmarket idProduct (mcmId) and idMetacard (mcmMetaId).
 MTGJSON_IDENTIFIER_URLS = (
     'https://mtgjson.com/api/v5/csv/cardIdentifiers.csv.gz',
     'https://mtgjson.com/api/v5/csv/tokenIdentifiers.csv.gz',
+)
+# uuid -> name and set code.
+MTGJSON_CARD_URLS = (
+    'https://mtgjson.com/api/v5/csv/cards.csv.gz',
+    'https://mtgjson.com/api/v5/csv/tokens.csv.gz',
 )
 # MTGJSON's sets carry Cardmarket's expansion id and name (mcmId, mcmName, and mcmIdExtras for "<set>: Extras").
 MTGJSON_SETS_URL = 'https://mtgjson.com/api/v5/csv/sets.csv.gz'

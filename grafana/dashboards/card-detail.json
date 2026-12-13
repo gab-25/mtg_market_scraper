@@ -139,6 +139,7 @@
       "id": 2,
       "type": "stat",
       "title": "Low",
+      "description": "Cardmarket's lowest offer, from the days imported from Cardmarket itself. MTGJSON, the source since then, only publishes the trend.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -331,6 +332,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Prices",
+      "description": "Trend every day; low and the 1/7/30-day averages only on the days imported from Cardmarket itself (MTGJSON, the source since then, only publishes the trend).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -395,6 +397,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Prices (foil)",
+      "description": "Trend every day; low and the 1/7/30-day averages only on the days imported from Cardmarket itself (MTGJSON, the source since then, only publishes the trend).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"

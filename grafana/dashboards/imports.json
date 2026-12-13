@@ -26,7 +26,7 @@
       "id": 1,
       "type": "stat",
       "title": "Today",
-      "description": "Whether today's guide is imported. The sync runs at about 04:30 and retries 4 times, 15 minutes apart.",
+      "description": "Whether today's MTGJSON prices are imported. The sync retries 4 times, 15 minutes apart.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -47,7 +47,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH today AS (SELECT (now() AT TIME ZONE 'Europe/Rome')::date AS d),\nruns AS (\n  -- The attempts started today, in Cardmarket's time zone.\n  SELECT r.status FROM import_run r, today\n  WHERE (r.started_at AT TIME ZONE 'Europe/Rome')::date = today.d\n)\nSELECT CASE\n  WHEN EXISTS (SELECT 1 FROM import_run r, today WHERE r.guide_date = today.d AND r.status = 'ok') THEN 'Imported'\n  WHEN EXISTS (SELECT 1 FROM runs WHERE status = 'failed')\n    THEN 'Failing · ' || (SELECT count(*) FROM runs WHERE status = 'failed') || ' failed'\n  ELSE 'Not yet'\nEND AS \"Today\""
+          "rawSql": "WITH today AS (SELECT (now() AT TIME ZONE 'Europe/Rome')::date AS d),\nruns AS (\n  -- The attempts started today (Rome time).\n  SELECT r.status FROM import_run r, today\n  WHERE (r.started_at AT TIME ZONE 'Europe/Rome')::date = today.d\n)\nSELECT CASE\n  WHEN EXISTS (SELECT 1 FROM import_run r, today WHERE r.guide_date = today.d AND r.status = 'ok') THEN 'Imported'\n  WHEN EXISTS (SELECT 1 FROM runs WHERE status = 'failed')\n    THEN 'Failing · ' || (SELECT count(*) FROM runs WHERE status = 'failed') || ' failed'\n  ELSE 'Not yet'\nEND AS \"Today\""
         }
       ],
       "fieldConfig": {
@@ -376,7 +376,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Cards priced per day",
-      "description": "Cards with a price stored for each day. A sudden drop points at a partial guide; backfilled days only cover the cards MTGJSON knows.",
+      "description": "Cards with a price stored for each day. A sudden drop points at a partial MTGJSON file. Days imported from Cardmarket itself also cover the singles MTGJSON does not link to Cardmarket (about 30 % of those ≥ 1 €).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -472,7 +472,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  -- From the first stored day (or the range start) to yesterday: today is the Today panel's job.\n  SELECT greatest($__timeFrom()::date, min(day)) AS first,\n         least($__timeTo()::date, (now() AT TIME ZONE 'Europe/Rome')::date - 1) AS last\n  FROM price\n  HAVING min(day) IS NOT NULL\n)\nSELECT d::date AS \"Day\",\n  to_char(d, 'Dy') AS \"Weekday\",\n  CASE WHEN d::date >= (now() AT TIME ZONE 'Europe/Rome')::date - 90 THEN 'backfill (MTGJSON trend only)'\n       ELSE 'reimport --date ' || to_char(d, 'YYYY-MM-DD') || ' (only if archived)' END AS \"Fill with\"\nFROM bounds, generate_series(bounds.first, bounds.last, interval '1 day') d\nWHERE NOT EXISTS (SELECT 1 FROM price p WHERE p.day = d::date)\nORDER BY 1 DESC"
+          "rawSql": "WITH bounds AS (\n  -- From the first stored day (or the range start) to yesterday: today is the Today panel's job.\n  SELECT greatest($__timeFrom()::date, min(day)) AS first,\n         least($__timeTo()::date, (now() AT TIME ZONE 'Europe/Rome')::date - 1) AS last\n  FROM price\n  HAVING min(day) IS NOT NULL\n)\nSELECT d::date AS \"Day\",\n  to_char(d, 'Dy') AS \"Weekday\",\n  CASE WHEN d::date >= (now() AT TIME ZONE 'Europe/Rome')::date - 90 THEN 'backfill'\n       ELSE 'reimport --date ' || to_char(d, 'YYYY-MM-DD') || ' (only if archived)' END AS \"Fill with\"\nFROM bounds, generate_series(bounds.first, bounds.last, interval '1 day') d\nWHERE NOT EXISTS (SELECT 1 FROM price p WHERE p.day = d::date)\nORDER BY 1 DESC"
         }
       ],
       "fieldConfig": {

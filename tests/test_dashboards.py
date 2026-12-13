@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from mtg_market_scraper.cardmarket import CardRow, PriceRow
+from mtg_market_scraper.store import CardRow, PriceRow
 from mtg_market_scraper.store import insert_prices, upsert_cards
 from conftest import sql
 
@@ -387,7 +387,7 @@ def test_imports_prices_and_missing_days(session):
     missing = [dict(zip(columns, r)) for r in rows]
     # Today is left out: before the sync runs it is not missing yet.
     assert [m['Day'] for m in missing] == [first + timedelta(days=3), first + timedelta(days=2)]
-    assert missing[0]['Fill with'] == 'backfill (MTGJSON trend only)'
+    assert missing[0]['Fill with'] == 'backfill'
 
 
 def test_imports_on_an_empty_db(session):

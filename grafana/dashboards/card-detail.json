@@ -83,6 +83,7 @@
       "id": 1,
       "type": "stat",
       "title": "Trend",
+      "description": "The latest Cardmarket trend. When it is older than the latest import (the card is no longer in MTGJSON's prices), its date follows.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -103,7 +104,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT trend AS \"Trend\"\nFROM price\nWHERE id_product = nullif('$card', '')::int AND trend IS NOT NULL\nORDER BY day DESC\nLIMIT 1"
+          "rawSql": "WITH latest AS (\n  SELECT day, trend AS price FROM price\n  WHERE id_product = nullif('$card', '')::int AND trend IS NOT NULL\n  ORDER BY day DESC\n  LIMIT 1\n)\n-- The date only when the price is older than the latest import (the card is no longer in MTGJSON's prices).\nSELECT '€' || to_char(price, 'FM999,999,990.00')\n  || CASE WHEN day < (SELECT max(day) FROM price) THEN ' · ' || to_char(day, 'YYYY-MM-DD') ELSE '' END\n  AS \"Trend\"\nFROM latest"
         }
       ],
       "fieldConfig": {
@@ -112,8 +113,6 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "currencyEUR",
-          "decimals": 2,
           "noValue": "—"
         },
         "overrides": []
@@ -138,8 +137,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Low",
-      "description": "Cardmarket's lowest offer, from the days imported from Cardmarket itself. MTGJSON, the source since then, only publishes the trend.",
+      "title": "Trend (foil)",
+      "description": "The latest Cardmarket trend of the foil. When it is older than the latest import (the card is no longer in MTGJSON's prices), its date follows.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -160,7 +159,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT low AS \"Low\"\nFROM price\nWHERE id_product = nullif('$card', '')::int AND low IS NOT NULL\nORDER BY day DESC\nLIMIT 1"
+          "rawSql": "WITH latest AS (\n  SELECT day, trend_foil AS price FROM price\n  WHERE id_product = nullif('$card', '')::int AND trend_foil IS NOT NULL\n  ORDER BY day DESC\n  LIMIT 1\n)\n-- The date only when the price is older than the latest import (the card is no longer in MTGJSON's prices).\nSELECT '€' || to_char(price, 'FM999,999,990.00')\n  || CASE WHEN day < (SELECT max(day) FROM price) THEN ' · ' || to_char(day, 'YYYY-MM-DD') ELSE '' END\n  AS \"Trend (foil)\"\nFROM latest"
         }
       ],
       "fieldConfig": {
@@ -169,8 +168,6 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "currencyEUR",
-          "decimals": 2,
           "noValue": "—"
         },
         "overrides": []
@@ -196,6 +193,7 @@
       "id": 3,
       "type": "stat",
       "title": "Change 7 days",
+      "description": "Change of the trend over the 7 days before its latest price (the day shown with Trend, when older than the latest import).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -264,6 +262,7 @@
       "id": 4,
       "type": "stat",
       "title": "Change 30 days",
+      "description": "Change of the trend over the 30 days before its latest price (the day shown with Trend, when older than the latest import).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -332,7 +331,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Prices",
-      "description": "Trend every day; low and the 1/7/30-day averages only on the days imported from Cardmarket itself (MTGJSON, the source since then, only publishes the trend).",
+      "description": "Cardmarket's daily trend.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -353,7 +352,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamp AS time, trend AS \"Trend\", low AS \"Low\", avg7 AS \"Avg 7 days\", avg30 AS \"Avg 30 days\"\nFROM price\nWHERE id_product = nullif('$card', '')::int AND $__timeFilter(day)\nORDER BY day"
+          "rawSql": "SELECT day::timestamp AS time, trend AS \"Trend\"\nFROM price\nWHERE id_product = nullif('$card', '')::int AND $__timeFilter(day)\nORDER BY day"
         }
       ],
       "fieldConfig": {
@@ -361,31 +360,18 @@
           "unit": "currencyEUR",
           "decimals": 2,
           "custom": {
-            "lineWidth": 2,
+            "lineWidth": 3,
             "spanNulls": true,
             "fillOpacity": 0
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Trend"
-            },
-            "properties": [
-              {
-                "id": "custom.lineWidth",
-                "value": 3
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi",
@@ -397,7 +383,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Prices (foil)",
-      "description": "Trend every day; low and the 1/7/30-day averages only on the days imported from Cardmarket itself (MTGJSON, the source since then, only publishes the trend).",
+      "description": "Cardmarket's daily trend of the foil.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -418,7 +404,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamp AS time, trend_foil AS \"Trend\", low_foil AS \"Low\", avg7_foil AS \"Avg 7 days\", avg30_foil AS \"Avg 30 days\"\nFROM price\nWHERE id_product = nullif('$card', '')::int AND $__timeFilter(day)\nORDER BY day"
+          "rawSql": "SELECT day::timestamp AS time, trend_foil AS \"Trend\"\nFROM price\nWHERE id_product = nullif('$card', '')::int AND $__timeFilter(day)\nORDER BY day"
         }
       ],
       "fieldConfig": {
@@ -426,31 +412,18 @@
           "unit": "currencyEUR",
           "decimals": 2,
           "custom": {
-            "lineWidth": 2,
+            "lineWidth": 3,
             "spanNulls": true,
             "fillOpacity": 0
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Trend"
-            },
-            "properties": [
-              {
-                "id": "custom.lineWidth",
-                "value": 3
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "showLegend": true
+          "showLegend": false
         },
         "tooltip": {
           "mode": "multi",

@@ -22,7 +22,8 @@ not contacted.
   an expansion with no name shows its id, e.g. `#5229`.
 - **Grafana** with three dashboards, provisioned from [`grafana/`](grafana/): **Rising** (pick the
   window, normal/foil, thresholds), **Card detail** (search a card, its image from
-  [Scryfall](https://scryfall.com), price history) and **Imports** (whether today's guide is in,
+  [Scryfall](https://scryfall.com), its trend and foil trend over time) and **Imports** (whether
+  today's prices are in,
   every sync attempt with its error, cards priced per day, days with no prices and how to fill
   them). Login only.
 
@@ -52,9 +53,10 @@ volume is first created.
   Checked on 2026-11-01 against Cardmarket's own guide: the same value for 100 % of normal and 99.9 %
   of foil prices.
 - **Not published by MTGJSON:** Cardmarket's low and 1/7/30-day averages (those columns only hold the
-  days imported from Cardmarket itself), and the singles MTGJSON does not link to Cardmarket — about
-  30 % of those priced ≥ 1 €: third-party tokens, alters, foreign-only and unofficial printings. Their
-  history stops at the last day imported from Cardmarket.
+  days imported from Cardmarket itself, and the dashboards no longer show them), and the singles
+  MTGJSON does not link to Cardmarket — about 30 % of those priced ≥ 1 €: third-party tokens, alters,
+  foreign-only and unofficial printings. Their history stops at the last day imported from Cardmarket;
+  on Card detail their trend carries the date of that day.
 - Cards already stored keep their name and expansion: those imported from Cardmarket keep its own
   names (e.g. "(V.1)" variants).
 - MTGJSON dates its prices with the (UTC) day of its build; the sync takes "today" in UTC too.

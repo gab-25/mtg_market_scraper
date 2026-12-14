@@ -26,7 +26,7 @@
       "id": 1,
       "type": "stat",
       "title": "Today",
-      "description": "Whether today's MTGJSON prices are imported. The sync retries 4 times, 15 minutes apart.",
+      "description": "Whether today's MTGJSON prices are imported (today in UTC, as MTGJSON dates them). The sync retries 4 times, 15 minutes apart.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "mtg_market_scraper"
@@ -47,7 +47,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH today AS (SELECT (now() AT TIME ZONE 'Europe/Rome')::date AS d),\nruns AS (\n  -- The attempts started today (Rome time).\n  SELECT r.status FROM import_run r, today\n  WHERE (r.started_at AT TIME ZONE 'Europe/Rome')::date = today.d\n)\nSELECT CASE\n  WHEN EXISTS (SELECT 1 FROM import_run r, today WHERE r.guide_date = today.d AND r.status = 'ok') THEN 'Imported'\n  WHEN EXISTS (SELECT 1 FROM runs WHERE status = 'failed')\n    THEN 'Failing · ' || (SELECT count(*) FROM runs WHERE status = 'failed') || ' failed'\n  ELSE 'Not yet'\nEND AS \"Today\""
+          "rawSql": "WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS d),\nruns AS (\n  -- The attempts started today (UTC).\n  SELECT r.status FROM import_run r, today\n  WHERE (r.started_at AT TIME ZONE 'UTC')::date = today.d\n)\nSELECT CASE\n  WHEN EXISTS (SELECT 1 FROM import_run r, today WHERE r.guide_date = today.d AND r.status = 'ok') THEN 'Imported'\n  WHEN EXISTS (SELECT 1 FROM runs WHERE status = 'failed')\n    THEN 'Failing · ' || (SELECT count(*) FROM runs WHERE status = 'failed') || ' failed'\n  ELSE 'Not yet'\nEND AS \"Today\""
         }
       ],
       "fieldConfig": {
@@ -187,7 +187,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(\n  (SELECT to_char(max(day), 'YYYY-MM-DD') || CASE WHEN (now() AT TIME ZONE 'Europe/Rome')::date - max(day) > 0\n     THEN ' · ' || ((now() AT TIME ZONE 'Europe/Rome')::date - max(day)) || ' d ago' ELSE '' END FROM price HAVING max(day) IS NOT NULL),\n  '—') AS \"Latest prices\""
+          "rawSql": "SELECT coalesce(\n  (SELECT to_char(max(day), 'YYYY-MM-DD') || CASE WHEN (now() AT TIME ZONE 'UTC')::date - max(day) > 0\n     THEN ' · ' || ((now() AT TIME ZONE 'UTC')::date - max(day)) || ' d ago' ELSE '' END FROM price HAVING max(day) IS NOT NULL),\n  '—') AS \"Latest prices\""
         }
       ],
       "fieldConfig": {
@@ -472,7 +472,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH bounds AS (\n  -- From the first stored day (or the range start) to yesterday: today is the Today panel's job.\n  SELECT greatest($__timeFrom()::date, min(day)) AS first,\n         least($__timeTo()::date, (now() AT TIME ZONE 'Europe/Rome')::date - 1) AS last\n  FROM price\n  HAVING min(day) IS NOT NULL\n)\nSELECT d::date AS \"Day\",\n  to_char(d, 'Dy') AS \"Weekday\",\n  CASE WHEN d::date >= (now() AT TIME ZONE 'Europe/Rome')::date - 90 THEN 'backfill'\n       ELSE 'reimport --date ' || to_char(d, 'YYYY-MM-DD') || ' (only if archived)' END AS \"Fill with\"\nFROM bounds, generate_series(bounds.first, bounds.last, interval '1 day') d\nWHERE NOT EXISTS (SELECT 1 FROM price p WHERE p.day = d::date)\nORDER BY 1 DESC"
+          "rawSql": "WITH bounds AS (\n  -- From the first stored day (or the range start) to yesterday: today is the Today panel's job.\n  SELECT greatest($__timeFrom()::date, min(day)) AS first,\n         least($__timeTo()::date, (now() AT TIME ZONE 'UTC')::date - 1) AS last\n  FROM price\n  HAVING min(day) IS NOT NULL\n)\nSELECT d::date AS \"Day\",\n  to_char(d, 'Dy') AS \"Weekday\",\n  CASE WHEN d::date >= (now() AT TIME ZONE 'UTC')::date - 90 THEN 'backfill'\n       ELSE 'reimport --date ' || to_char(d, 'YYYY-MM-DD') || ' (only if archived)' END AS \"Fill with\"\nFROM bounds, generate_series(bounds.first, bounds.last, interval '1 day') d\nWHERE NOT EXISTS (SELECT 1 FROM price p WHERE p.day = d::date)\nORDER BY 1 DESC"
         }
       ],
       "fieldConfig": {
@@ -534,7 +534,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  r.started_at AS \"Started\",\n  r.attempt AS \"Attempt\",\n  r.status AS \"Status\",\n  r.guide_date AS \"Guide\",\n  extract(epoch FROM r.finished_at - r.started_at) AS \"Duration\",\n  r.cards AS \"Cards\",\n  r.prices AS \"Prices\",\n  CASE WHEN r.status = 'ok' AND r.guide_date < (r.started_at AT TIME ZONE 'Europe/Rome')::date\n       THEN 'late guide' END AS \"Note\",\n  r.error AS \"Error\"\nFROM import_run r\nWHERE $__timeFilter(r.started_at)\nORDER BY r.started_at DESC, r.id DESC\nLIMIT 500"
+          "rawSql": "SELECT\n  r.started_at AS \"Started\",\n  r.attempt AS \"Attempt\",\n  r.status AS \"Status\",\n  r.guide_date AS \"Prices of\",\n  extract(epoch FROM r.finished_at - r.started_at) AS \"Duration\",\n  r.cards AS \"Cards\",\n  r.prices AS \"Prices\",\n  CASE WHEN r.status = 'ok' AND r.guide_date < (r.started_at AT TIME ZONE 'UTC')::date\n       THEN 'late prices' END AS \"Note\",\n  r.error AS \"Error\"\nFROM import_run r\nWHERE $__timeFilter(r.started_at)\nORDER BY r.started_at DESC, r.id DESC\nLIMIT 500"
         }
       ],
       "fieldConfig": {
@@ -616,7 +616,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Guide"
+              "options": "Prices of"
             },
             "properties": [
               {

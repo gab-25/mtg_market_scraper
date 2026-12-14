@@ -1,7 +1,8 @@
 """Write cards, daily prices and import runs. Callers own the transaction, except log_run."""
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy import column, delete, exists, func, select, table, text
 from sqlalchemy.dialects.postgresql import insert
@@ -9,6 +10,32 @@ from sqlalchemy.dialects.postgresql import insert
 from .models import Card, Expansion, ImportRun, Price
 
 BATCH = 5000
+
+
+@dataclass
+class CardRow:
+    id_product: int
+    name: str
+    id_expansion: int | None = None
+    id_metacard: int | None = None
+    date_added: datetime | None = None
+
+
+@dataclass
+class PriceRow:
+    id_product: int
+    trend: Decimal | None = None
+    low: Decimal | None = None
+    avg: Decimal | None = None
+    avg1: Decimal | None = None
+    avg7: Decimal | None = None
+    avg30: Decimal | None = None
+    trend_foil: Decimal | None = None
+    low_foil: Decimal | None = None
+    avg_foil: Decimal | None = None
+    avg1_foil: Decimal | None = None
+    avg7_foil: Decimal | None = None
+    avg30_foil: Decimal | None = None
 
 
 def batches(rows):

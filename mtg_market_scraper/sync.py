@@ -1,27 +1,31 @@
-"""One daily sync: Magic's price guide into the database, with retries and a file archive."""
+"""One daily sync: MTGJSON's Cardmarket prices of the day into the database, with retries and a file archive."""
 
 import gzip
 import json
 import logging
+import shutil
+import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import func, select, text
 
-from .cardmarket import fetch_json, guide_date, parse_prices, parse_products
-from .config import ATTEMPTS, NONSINGLES_URL, PRICE_GUIDE_URL, RETRY_SECONDS, SINGLES_URL
-from .expansions import fetch_sets as fetch_mtgjson_sets, refresh_expansions
-from .rising import compute_rising
+from .config import ATTEMPTS, MTGJSON_PRICES_TODAY_URL, RETRY_SECONDS
+from .expansions import refresh_expansions
 from .models import Price
-from .store import delete_prices, imported, insert_prices, log_run, upsert_cards
+from .mtgjson import Catalogue, day_prices, download, download_catalogue, prices_date, price_rows
+from .rising import compute_rising
+from .store import CardRow, delete_prices, imported, insert_prices, log_run, upsert_cards
 
 logger = logging.getLogger(__name__)
 
+PRICES_FILE = 'AllPricesToday.json.xz'
+
 
 class GuideNotReady(Exception):
-    """Today's price guide has not been published yet."""
+    """MTGJSON has not published today's prices yet."""
 
 
 @dataclass
@@ -31,8 +35,12 @@ class ImportResult:
     prices: int
 
 
+def day_dir(data_dir, day):
+    return Path(data_dir) / f'{day:%Y-%m-%d}'
+
+
 def archive_path(data_dir, day, kind):
-    return Path(data_dir) / f'{day:%Y-%m-%d}' / f'{kind}.json.gz'
+    return day_dir(data_dir, day) / f'{kind}.json.gz'
 
 
 def archive(data_dir, day, kind, payload):
@@ -46,12 +54,42 @@ def read_archive(data_dir, day, kind):
     return json.loads(gzip.decompress(archive_path(data_dir, day, kind).read_bytes()))
 
 
-def store(session, guide, products, replace=False, update_cards=True):
-    """Write one day's cards and prices in a single transaction; replace drops that day's prices first."""
-    day = guide_date(guide)
-    cards = parse_products(products)
-    prices = parse_prices(guide, {c.id_product for c in cards})
-    upsert_cards(session, cards, update=update_cards)
+def archive_day(data_dir, day, prices_path, catalogue):
+    """Keep the day's prices file as downloaded, and the catalogue it was read with (the cards CSV files are
+    too large to keep every day)."""
+    day_dir(data_dir, day).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(prices_path, day_dir(data_dir, day) / PRICES_FILE)
+    archive(data_dir, day, 'cards', {'mcm': catalogue.mcm, 'cards': [asdict(c) for c in catalogue.cards]})
+    archive(data_dir, day, 'mtgjson_sets', catalogue.sets)
+
+
+def read_archived_catalogue(data_dir, day):
+    cards = read_archive(data_dir, day, 'cards')
+    sets_path = archive_path(data_dir, day, 'mtgjson_sets')
+    sets = read_archive(data_dir, day, 'mtgjson_sets') if sets_path.exists() else None
+    return Catalogue(cards=[CardRow(**c) for c in cards['cards']], mcm=cards['mcm'], sets=sets)
+
+
+def refresh_names(session, sets):
+    """Best effort: a failure is logged, leaves the names as they were and never fails the import."""
+    try:
+        refresh_expansions(session, sets)
+    except Exception:
+        session.rollback()
+        logger.exception('Refreshing expansion names failed')
+
+
+def store(session, day, prices_path, catalogue, replace=False):
+    """Write one day's new cards and its prices in a single transaction; replace drops that day's prices
+    first. Rising and expansion names only follow a day at least as recent as the stored prices.
+
+    Cards already stored keep their name and expansion: those imported from Cardmarket carry its own
+    names (e.g. "(V.1)" variants), which MTGJSON does not."""
+    latest = session.scalar(select(func.max(Price.day)))
+    is_latest = latest is None or day >= latest
+    products = {c.id_product for c in catalogue.cards}
+    prices = day_prices(price_rows(prices_path, catalogue.mcm, products, lambda d: d == str(day)))
+    upsert_cards(session, catalogue.cards, update=False)
     if replace:
         delete_prices(session, day)
     inserted = insert_prices(session, day, prices)
@@ -59,44 +97,28 @@ def store(session, guide, products, replace=False, update_cards=True):
     # Fresh statistics: without them the rising query that follows can pick a plan that never ends.
     session.execute(text('ANALYZE price'))
     session.commit()
-    return ImportResult(day=day, cards=len(cards), prices=inserted)
-
-
-def refresh_names(session, day, data_dir, load_nonsingles, load_sets):
-    """Best effort: a failure is logged, leaves the names as they were and never fails the import."""
-    try:
-        nonsingles = load_nonsingles()
-        sets = load_sets()
-        archive(data_dir, day, 'products_nonsingles', nonsingles)
-        archive(data_dir, day, 'mtgjson_sets', sets)
-        refresh_expansions(session, nonsingles, sets)
-    except Exception:
-        session.rollback()
-        logger.exception('Refreshing expansion names failed')
-
-
-def import_day(session, today, data_dir, fetch=fetch_json, fetch_sets=fetch_mtgjson_sets):
-    """Import the published guide: today's, or an earlier day's never imported (Cardmarket published it
-    too late for that day's sync, and the next guide would overwrite it).
-
-    Card names, rising and expansion names only follow a day at least as recent as the stored prices."""
-    guide = fetch(PRICE_GUIDE_URL)
-    day = guide_date(guide)
-    if day > today or (day < today and imported(session, day)):
-        raise GuideNotReady(f'price guide is dated {day}, expected {today}')
-    latest = session.scalar(select(func.max(Price.day)))
-    is_latest = latest is None or day >= latest
-    products = fetch(SINGLES_URL)
-    archive(data_dir, day, 'price_guide', guide)
-    archive(data_dir, day, 'products_singles', products)
-    result = store(session, guide, products, update_cards=is_latest)
     if is_latest:
         compute_rising(session, day)
-        refresh_names(session, day, data_dir, lambda: fetch(NONSINGLES_URL), fetch_sets)
-    return result
+        if catalogue.sets is not None:
+            refresh_names(session, catalogue.sets)
+    return ImportResult(day=day, cards=len(catalogue.cards), prices=inserted)
 
 
-def sync(session, today, data_dir, fetch=fetch_json, sleep=time.sleep, fetch_sets=fetch_mtgjson_sets):
+def import_day(session, today, data_dir, fetch=download):
+    """Import the published prices: today's, or an earlier day's never imported (MTGJSON published it
+    too late for that day's sync, and the next build would overwrite it)."""
+    with tempfile.TemporaryDirectory() as workdir:
+        prices_path = Path(workdir) / PRICES_FILE
+        fetch(MTGJSON_PRICES_TODAY_URL, prices_path)
+        day = prices_date(prices_path)
+        if day > today or (day < today and imported(session, day)):
+            raise GuideNotReady(f'MTGJSON prices are dated {day}, expected {today}')
+        catalogue = download_catalogue(fetch, workdir)
+        archive_day(data_dir, day, prices_path, catalogue)
+        return store(session, day, prices_path, catalogue)
+
+
+def sync(session, today, data_dir, fetch=download, sleep=time.sleep):
     """Import today's prices unless already fully imported. True when today is done."""
     done = imported(session, today)
     session.commit()
@@ -105,7 +127,7 @@ def sync(session, today, data_dir, fetch=fetch_json, sleep=time.sleep, fetch_set
     for attempt in range(1, ATTEMPTS + 1):
         started = datetime.now(timezone.utc)
         try:
-            result = import_day(session, today, data_dir, fetch, fetch_sets)
+            result = import_day(session, today, data_dir, fetch)
         except Exception as exc:
             session.rollback()
             logger.warning('Attempt %d/%d failed: %s', attempt, ATTEMPTS, exc)
@@ -115,7 +137,7 @@ def sync(session, today, data_dir, fetch=fetch_json, sleep=time.sleep, fetch_set
             log_run(session, attempt, started, 'ok', guide_date=result.day, cards=result.cards, prices=result.prices)
             if result.day == today:
                 return True
-            logger.warning('Attempt %d/%d imported the late guide of %s; still waiting for %s',
+            logger.warning('Attempt %d/%d imported the late prices of %s; still waiting for %s',
                            attempt, ATTEMPTS, result.day, today)
         if attempt < ATTEMPTS:
             sleep(RETRY_SECONDS)
@@ -126,15 +148,8 @@ def sync(session, today, data_dir, fetch=fetch_json, sleep=time.sleep, fetch_set
 def reimport(session, day, data_dir):
     """Import an archived day again, replacing that day's prices, without downloading anything.
 
-    Card names are only updated, and rising only recomputed, when the day is the latest one stored."""
-    latest = session.scalar(select(func.max(Price.day)))
-    is_latest = latest is None or day >= latest
-    result = store(session, read_archive(data_dir, day, 'price_guide'),
-                   read_archive(data_dir, day, 'products_singles'), replace=True, update_cards=is_latest)
-    if is_latest:
-        compute_rising(session, day)
-    # Days archived before MTGJSON's sets were kept would name expansions from sealed products only.
-    if is_latest and all(archive_path(data_dir, day, kind).exists() for kind in ('products_nonsingles', 'mtgjson_sets')):
-        refresh_names(session, day, data_dir, lambda: read_archive(data_dir, day, 'products_nonsingles'),
-                      lambda: read_archive(data_dir, day, 'mtgjson_sets'))
-    return result
+    Only days imported from MTGJSON can be: days imported from Cardmarket's own guides are not."""
+    prices_path = day_dir(data_dir, day) / PRICES_FILE
+    if not prices_path.exists() or not archive_path(data_dir, day, 'cards').exists():
+        raise FileNotFoundError(f'No MTGJSON prices archived for {day} under {day_dir(data_dir, day)}')
+    return store(session, day, prices_path, read_archived_catalogue(data_dir, day), replace=True)

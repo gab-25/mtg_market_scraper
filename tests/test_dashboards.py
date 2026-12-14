@@ -5,7 +5,6 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -204,18 +203,30 @@ def test_card_detail_prices_and_changes(session):
         insert_prices(session, day, [PriceRow(2, trend=Decimal('99'))])
     dashboard = load('card-detail.json')
     variables = {'card': '1', 'search': ''}
-    assert run_panel(session, dashboard, 'Trend', **variables)[1] == [(Decimal('12.00'),)]
-    assert run_panel(session, dashboard, 'Low', **variables)[1] == [(Decimal('9.00'),)]
+    assert run_panel(session, dashboard, 'Trend', **variables)[1] == [('€12.00',)]
+    assert run_panel(session, dashboard, 'Trend (foil)', **variables)[1] == [('€30.00',)]
     assert float(run_panel(session, dashboard, 'Change 7 days', **variables)[1][0][0]) == pytest.approx(0.2)
     assert float(run_panel(session, dashboard, 'Change 30 days', **variables)[1][0][0]) == pytest.approx(0.5)
     columns, rows = run_panel(session, dashboard, 'Prices', **variables)
-    assert columns[0] == 'time' and len(rows) == 4 and dict(zip(columns, rows[-1]))['Trend'] == Decimal('12.00')
+    assert columns == ['time', 'Trend'] and len(rows) == 4 and rows[-1][1] == Decimal('12.00')
     columns, rows = run_panel(session, dashboard, 'Prices (foil)', **variables)
-    assert dict(zip(columns, rows[-1]))['Trend'] == Decimal('30.00')
+    assert columns == ['time', 'Trend'] and rows[-1][1] == Decimal('30.00')
     columns, rows = run_panel(session, dashboard, 'Latest daily changes', **variables)
     latest = dict(zip(columns, rows[0]))
     assert latest['Date'] == AS_OF and latest['Change'] == Decimal('1.00')
     assert float(latest['Change %']) == pytest.approx(1 / 11)
+
+
+def test_card_detail_dates_a_price_older_than_the_latest_import(session):
+    upsert_cards(session, [CardRow(1, 'Dropped'), CardRow(2, 'Priced')])
+    insert_prices(session, AS_OF - timedelta(days=20), [PriceRow(1, trend=Decimal('22454.09'), trend_foil=Decimal('3.2'))])
+    insert_prices(session, AS_OF - timedelta(days=1), [PriceRow(1, trend=Decimal('22000'))])
+    insert_prices(session, AS_OF, [PriceRow(2, trend=Decimal('1'))])
+    dashboard = load('card-detail.json')
+    variables = {'card': '1', 'search': ''}
+    assert run_panel(session, dashboard, 'Trend', **variables)[1] == [('€22,000.00 · 2026-10-31',)]
+    assert run_panel(session, dashboard, 'Trend (foil)', **variables)[1] == [('€3.20 · 2026-10-12',)]
+    assert run_panel(session, dashboard, 'Trend', card='', search='')[1] == []
 
 
 def test_card_detail_without_a_card_selected(session):
@@ -326,15 +337,13 @@ def import_run(session, started, status, attempt=1, guide=None, error=None, fini
          10 if status == 'ok' else None, 20 if status == 'ok' else None, error))
 
 
-ROME_NOW = "now() AT TIME ZONE 'Europe/Rome'"
+def utc_today(session):
+    """Today as the sync and MTGJSON take it (UTC), from the database's clock."""
+    return sql(session, "SELECT (now() AT TIME ZONE 'UTC')::date").scalar()
 
 
-def rome_today(session):
-    return sql(session, f'SELECT ({ROME_NOW})::date').scalar()
-
-
-def rome_time(day, hour):
-    return datetime(day.year, day.month, day.day, hour, 30, tzinfo=ZoneInfo('Europe/Rome'))
+def utc_time(day, hour):
+    return datetime(day.year, day.month, day.day, hour, 30, tzinfo=timezone.utc)
 
 
 def today_status(session):
@@ -342,14 +351,14 @@ def today_status(session):
 
 
 def test_imports_today(session):
-    today = rome_today(session)
+    today = utc_today(session)
     assert today_status(session) == 'Not yet'
-    import_run(session, rome_time(today - timedelta(days=1), 4), 'ok', guide=today - timedelta(days=1))
+    import_run(session, utc_time(today - timedelta(days=1), 4), 'ok', guide=today - timedelta(days=1))
     assert today_status(session) == 'Not yet'
-    import_run(session, rome_time(today, 4), 'failed', error='HTTPError: 503')
-    import_run(session, rome_time(today, 4) + timedelta(minutes=15), 'failed', attempt=2, error='HTTPError: 503')
+    import_run(session, utc_time(today, 4), 'failed', error='HTTPError: 503')
+    import_run(session, utc_time(today, 4) + timedelta(minutes=15), 'failed', attempt=2, error='HTTPError: 503')
     assert today_status(session) == 'Failing · 2 failed'
-    import_run(session, rome_time(today, 5), 'ok', attempt=3, guide=today)
+    import_run(session, utc_time(today, 5), 'ok', attempt=3, guide=today)
     assert today_status(session) == 'Imported'
     mappings = panel(load('imports.json'), 'Today')['fieldConfig']['defaults']['mappings']
     patterns = [m['options']['pattern'] for m in mappings]
@@ -368,13 +377,14 @@ def test_imports_stats_and_attempts(session):
     columns, rows = run_panel(session, dashboard, 'Attempts')
     attempts = [dict(zip(columns, r)) for r in rows]
     assert [a['Attempt'] for a in attempts] == [3, 2, 1]
-    assert [a['Note'] for a in attempts] == [None, 'late guide', None]
+    assert [a['Note'] for a in attempts] == [None, 'late prices', None]
+    assert attempts[1]['Prices of'] == date(2026, 10, 31)
     assert attempts[2]['Error'] == 'ValueError: stale guide' and float(attempts[0]['Duration']) == 120
 
 
 def test_imports_prices_and_missing_days(session):
     upsert_cards(session, [CardRow(1, 'Card', None, None, None), CardRow(2, 'Other', None, None, None)])
-    today = rome_today(session)
+    today = utc_today(session)
     first = today - timedelta(days=5)
     for day in (first, first + timedelta(days=1), first + timedelta(days=4)):
         insert_prices(session, day, [PriceRow(1, trend=Decimal(1)), PriceRow(2, trend=Decimal(1))])
@@ -388,6 +398,21 @@ def test_imports_prices_and_missing_days(session):
     # Today is left out: before the sync runs it is not missing yet.
     assert [m['Day'] for m in missing] == [first + timedelta(days=3), first + timedelta(days=2)]
     assert missing[0]['Fill with'] == 'backfill'
+
+
+def test_imports_late_prices_use_the_utc_day(session):
+    # 00:30 in Rome is still 31 October in UTC: the prices of 31 October are on time.
+    import_run(session, datetime(2026, 10, 31, 23, 30, tzinfo=timezone.utc), 'ok', guide=date(2026, 10, 31))
+    columns, rows = run_panel(session, load('imports.json'), 'Attempts')
+    assert dict(zip(columns, rows[0]))['Note'] is None
+
+
+def test_rising_shows_a_dash_for_a_card_without_expansion(session):
+    upsert_cards(session, [CardRow(1, 'Promo')])
+    insert_prices(session, AS_OF, [PriceRow(1, trend=Decimal(13))])
+    rising_row(session, 1)
+    columns, rows = run_panel(session, load('rising.json'), 'Rising cards', **RISING_DEFAULTS)
+    assert dict(zip(columns, rows[0]))['Expansion'] == '—'
 
 
 def test_imports_on_an_empty_db(session):

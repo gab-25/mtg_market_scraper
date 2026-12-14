@@ -1,6 +1,6 @@
 [project]
 name = "mtg-market-scraper"
-version = "0.2.0"
+version = "0.3.0"
 description = "Daily Cardmarket trend prices for Magic: The Gathering, from MTGJSON, shown in Grafana"
 readme = "README.md"
 requires-python = ">=3.13"
